@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conversational Memory Retrieval: Demonstrator</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div>
+      <h1>Representation–Embedding Interaction in Conversational Memory Retrieval</h1>
+      <p>Interactive demonstrator for the ICSTCC paper. Ask questions against the long-term memory of LoCoMo
+        conversations and see how the <b>embedding model</b> decides which <b>memory representation</b> works best.</p>
+    </div>
+    <div class="status" id="status"></div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="ask" class="active">1 · Ask the memory</button>
+    <button data-tab="reversal">2 · The ranking reversal</button>
+    <button data-tab="bench">3 · Benchmark runner</button>
+    <button data-tab="custom">4 · Your own conversation</button>
+    <button data-tab="how">5 · How it works &amp; advisor</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ═════════════ TAB 1: ASK ═════════════ -->
+  <section class="tab active" id="tab-ask">
+    <p class="lead">Pick a conversation and a benchmark question (or type your own), choose the embedding model and
+      the retrieval pipeline. Retrieved items that contain a <b>ground-truth evidence turn</b> are marked in green;
+      the evidence lines are highlighted.</p>
+    <div class="grid">
+      <div class="sticky">
+        <div class="panel">
+          <h3>Memory</h3>
+          <div class="field">
+            <label for="conv">Conversation (LoCoMo)</label>
+            <select id="conv"></select>
+          </div>
+          <div class="field">
+            <span class="label">Search scope</span>
+            <div class="seg-control" id="scope">
+              <button data-v="conversation" class="active">This conversation</button>
+              <button data-v="all">All 10 conversations</button>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Question</h3>
+          <div class="field">
+            <div class="seg-control" id="catfilter">
+              <button data-v="" class="active">All</button>
+              <button data-v="1">Cat. 1</button>
+              <button data-v="2">Cat. 2 · Temporal</button>
+              <button data-v="3">Cat. 3</button>
+            </div>
+          </div>
+          <div class="field">
+            <input type="text" id="qsearch" placeholder="Filter benchmark questions…">
+            <div class="qlist" id="qlist" style="margin-top:6px"></div>
+          </div>
+          <div class="field">
+            <label for="qtext">…or type a free question</label>
+            <textarea id="qtext" rows="2" placeholder="e.g. What does Caroline want to do for a career?"></textarea>
+            <div class="hint">Free questions have no ground truth, so no hit/MRR is shown.</div>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Retrieval</h3>
+          <div class="field">
+            <label for="model">Embedding model</label>
+            <select id="model"></select>
+          </div>
+          <div class="field">
+            <span class="label">Pipeline</span>
+            <div class="methods" id="methods"></div>
+          </div>
+          <div class="field" id="alphafield" style="display:none">
+            <label for="alpha">Dense weight α = <span id="alphav">0.70</span> (TF-IDF weight 1−α)</label>
+            <input type="range" id="alpha" min="0" max="1" step="0.05" value="0.7" style="width:100%">
+          </div>
+          <button class="btn block" id="run">Retrieve</button>
+        </div>
+      </div>
+      <div>
+        <div class="panel" id="qpanel"><div class="empty">Select a question to start.</div></div>
+        <div class="panel" id="methodstrip" style="display:none"></div>
+        <div id="results"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════════ TAB 2: REVERSAL ═════════════ -->
+  <section class="tab" id="tab-reversal">
+    <p class="lead">The central finding of the paper: <b>which representation is best depends on the embedding
+      model</b>. Contrastive retrieval encoders (BGE-M3, E5-large-v2, mE5-large) rank <span class="pref-seg">segments</span>
+      first; sentence-pair models (BERT-base, MiniLM-L12, GTE-large) rank <span class="pref-fact">atomic facts</span> first.
+      The Segment/Fact MRR ratio <i>R<sub>e</sub></i> captures it (R<sub>e</sub> &gt; 1 → segments, &lt; 1 → facts).</p>
+    <div class="panel">
+        <h3>Whole benchmark: segments vs facts per model</h3>
+        <div class="row">
+          <div class="seg-control" id="revscope" style="flex:1">
+            <button data-v="all" class="active">Shared memory · paper setting</button>
+            <button data-v="conversation">Per-conversation memory</button>
+          </div>
+          <button class="btn" id="revrun">Run on 695 questions</button>
+        </div>
+        <div class="progress" id="revprog" style="display:none"><span></span></div>
+        <div class="small" id="revmsg"></div>
+        <div id="revchart"></div>
+    </div>
+    <div class="panel">
+      <h3>One question, six models</h3>
+      <p class="small">Rank of the first evidence-bearing item for the question selected in tab 1
+        (lower is better, “–” = not in the top 10).</p>
+      <div class="row" style="margin:8px 0 12px">
+        <div id="cmpq" class="small spacer"></div>
+        <button class="btn secondary" id="cmprun">Compare all models on this question</button>
+      </div>
+      <div id="cmpout"></div>
+    </div>
+    <div class="panel">
+      <h3>Memory map: the same question seen by six models</h3>
+      <p class="small">The question sits in the centre; around it, the 25 nearest <span class="pref-seg">segments</span> and
+        25 nearest <span class="pref-fact">facts</span> for each model. Closer to the centre = higher cosine similarity
+        (rings are labelled), direction = principal components of the plotted items. Items holding the evidence are
+        outlined in black. Short facts always score a higher cosine than long segments, so
+        what decides retrieval is the rank of the evidence among items of the same kind. Filled by “Compare all models on this question”.</p>
+      <div id="mapout" class="maps"></div>
+    </div>
+  </section>
+
+  <!-- ═════════════ TAB 3: BENCHMARK ═════════════ -->
+  <section class="tab" id="tab-bench">
+    <p class="lead">Run any combination of models and pipelines on the LoCoMo questions and get MRR, Hit@K and the
+      category-level R<sub>e</sub> (Table 8). Runs take seconds per model (the LLM stage is excluded here: it needs one
+      LLM call per candidate; try it on single questions in tab 1).</p>
+    <div class="grid">
+      <div class="panel sticky">
+        <h3>Configuration</h3>
+        <div class="field"><span class="label">Embedding models</span><div id="bmodels"></div></div>
+        <div class="field"><span class="label">Pipelines</span><div id="bmethods"></div></div>
+        <div class="field">
+          <label for="bconv">Questions from</label>
+          <select id="bconv"><option value="">All 10 conversations (695 questions)</option></select>
+        </div>
+        <div class="field">
+          <span class="label">Search scope</span>
+          <div class="seg-control" id="bscope">
+            <button data-v="all" class="active">All conversations (paper)</button>
+            <button data-v="conversation">Own conversation</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="balpha">Hybrid α = <span id="balphav">0.70</span></label>
+          <input type="range" id="balpha" min="0" max="1" step="0.05" value="0.7" style="width:100%">
+        </div>
+        <button class="btn block" id="brun">Run benchmark</button>
+        <div class="progress" id="bprog" style="display:none"><span></span></div>
+        <div class="small" id="bmsg"></div>
+      </div>
+      <div id="bout"><div class="panel empty">Choose a configuration and run it.</div></div>
+    </div>
+  </section>
+
+  <!-- ═════════════ TAB 4: CUSTOM ═════════════ -->
+  <section class="tab" id="tab-custom">
+    <p class="lead">Turn any dialogue into a searchable memory. The demonstrator splits it into turns and
+      sliding-window segments, optionally extracts atomic facts with a local LLM (Ollama), embeds everything
+      and lets you query it with every pipeline.</p>
+    <div class="grid">
+      <div class="panel sticky">
+        <h3>1 · Build the memory</h3>
+        <div class="field">
+          <label for="cmodel">Embedding model</label>
+          <select id="cmodel"></select>
+        </div>
+        <div class="field">
+          <label><input type="checkbox" id="cfacts"> Extract atomic facts with Ollama</label>
+          <select id="cllm" style="margin-top:6px"></select>
+          <div class="hint">≈1–2 s per turn on a laptop. Without facts, the fact-based pipelines are skipped.</div>
+        </div>
+        <button class="btn block" id="cbuild">Build memory</button>
+        <div class="progress" id="cprog" style="display:none"><span></span></div>
+        <div class="small" id="cmsg"></div>
+        <div id="cinfo"></div>
+      </div>
+      <div>
+        <div class="panel">
+          <h3>Dialogue</h3>
+          <textarea id="cdialogue" rows="14" spellcheck="false"></textarea>
+          <div class="hint">One <span class="mono">Speaker: text</span> line per turn; a blank line or a line starting
+            with <span class="mono">---</span> starts a new session.</div>
+        </div>
+        <div class="panel">
+          <h3>2 · Ask</h3>
+          <div class="row">
+            <input type="text" id="cq" placeholder="Ask something about the dialogue…" style="flex:1">
+            <select id="cmethod" style="width:280px"></select>
+            <button class="btn" id="cask" disabled>Retrieve</button>
+          </div>
+          <div id="cresults"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════════ TAB 5: HOW ═════════════ -->
+  <section class="tab" id="tab-how">
+    <div class="panel">
+      <h3>Pipeline</h3>
+      <div id="pipeline"></div>
+    </div>
+    <div class="panel">
+      <h3>The four memory representations: same evidence, four forms</h3>
+      <div class="cards" id="repcards"></div>
+    </div>
+    <div class="panel">
+        <h3>Model-aware representation advisor</h3>
+        <p class="small">Pick the embedding model you must deploy with.</p>
+        <div class="field" style="margin-top:10px"><select id="advmodel"></select></div>
+        <div id="advice"></div>
+    </div>
+  </section>
+</main>
+
+<div class="modal-bg" id="modal">
+  <div class="modal">
+    <header><h3 id="mtitle">Session</h3><button class="btn secondary" id="mclose">Close</button></header>
+    <div class="body" id="mbody"></div>
+  </div>
+</div>
+
+<footer>
+  E. Iorga, A.-G. Butu, T. Dumitriu — “Gheorghe Asachi” Technical University of Iași.
+  Supported by the project “Romanian Hub for Artificial Intelligence – HRIA”, MySMIS no. 351416.
+  Data: LoCoMo benchmark (Maharana et al., ACL 2024).
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
